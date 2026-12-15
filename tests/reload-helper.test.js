@@ -1,0 +1,6 @@
+'use strict';
+const {test}=require('node:test'),assert=require('node:assert/strict'),vm=require('node:vm'),fs=require('node:fs'),path=require('node:path');
+const source=fs.readFileSync(path.join(__dirname,'../src/reload-helper.js'),'utf8');
+function run(item,currentUrl){let saved=item;const callbacks=[],reloaded=[];const sandbox={chrome:{runtime:{onInstalled:{addListener:fn=>callbacks.push(fn)},onStartup:{addListener:fn=>callbacks.push(fn)}},storage:{local:{get:(d,cb)=>cb({caReloadCourse:saved}),remove:(key,cb)=>{saved=null;cb()}}},tabs:{get:(id,cb)=>cb({id,url:currentUrl}),reload:(id,cb)=>{reloaded.push(id);cb()}}}};vm.runInNewContext(source,sandbox);callbacks.forEach(fn=>fn());return{saved,reloaded};}
+test('重新加载完成后只刷新请求中的课程页一次，不动接口配置',()=>{const url='https://mooc1.chaoxing.com/mycourse/studentstudy?chapterId=1';assert.deepEqual(run({tabId:7,url,at:Date.now()},url),{saved:null,reloaded:[7]});});
+test('过期、未来、无效请求以及已跳到别处的标签页不刷新',()=>{const url='https://mooc1.chaoxing.com/mycourse/studentstudy?chapterId=1';for(const item of [{tabId:7,url,at:Date.now()-180000},{tabId:7,url,at:Date.now()+100000},{tabId:'7',url,at:Date.now()},{tabId:7,url:'file:///tmp/test',at:Date.now()}])assert.deepEqual(run(item,url).reloaded,[]);assert.deepEqual(run({tabId:7,url,at:Date.now()},'https://example.com/').reloaded,[]);});

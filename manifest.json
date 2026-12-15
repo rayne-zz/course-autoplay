@@ -1,0 +1,55 @@
+{
+  "manifest_version": 3,
+  "name": "课程视频自动续播",
+  "version": "2.0.5",
+  "description": "学习通和中国大学 MOOC 课程页支持独立 AI 答题、视频续播及可选自动提交。",
+  "permissions": [
+    "storage",
+    "scripting",
+    "activeTab"
+  ],
+  "host_permissions": [
+    "<all_urls>"
+  ],
+  "background": {
+    "service_worker": "src/background.js"
+  },
+  "action": {
+    "default_title": "课程自动续播",
+    "default_popup": "src/popup/popup.html"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "*://*.chaoxing.com/*",
+        "https://www.icourse163.org/learn/*",
+        "https://www.icourse163.org/spoc/learn/*",
+        "https://www.icourse163.org/newExam/*",
+        "https://www.icourse163.org/mooc/main/newExam*",
+        "https://icourse163.org/learn/*"
+      ],
+      "all_frames": true,
+      "run_at": "document_idle",
+      "js": [
+        "src/shared/site-policy.js",
+        "src/content/site-scope.js",
+        "src/shared/utils.js",
+        "src/shared/config.js",
+        "src/shared/answers.js",
+        "src/content/video-watcher.js",
+        "src/content/playback-order.js",
+        "src/content/taskpoints.js",
+        "src/content/navigator.js",
+        "src/content/quiz.js",
+        "src/content/question-capture.js",
+        "src/content/quiz-solver.js",
+        "src/content/ui.js",
+        "src/content/submission-tracker.js",
+        "src/content/submitted-review.js",
+        "src/content/material-tasks.js",
+        "src/content/reader.js",
+        "src/content/main.js"
+      ]
+    }
+  ]
+}

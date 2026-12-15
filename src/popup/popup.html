@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <link rel="stylesheet" href="popup.css" />
+    <title>课程自动续播</title>
+  </head>
+  <body>
+    <header>
+      <span class="logo"></span>
+      <div>
+        <h1>课程视频自动续播</h1>
+        <p class="sub">任务点完成自动下一节，支持 AI 答题</p>
+      </div>
+    </header>
+
+    <div id="statusBar" class="statusbar">检查中…</div>
+    <div class="row actions"><button id="reloadCourse" class="btn">重新加载插件并刷新当前页</button></div>
+
+    <section class="card">
+      <label class="row">
+        <span>启用插件</span>
+        <input type="checkbox" id="enabled" class="switch" />
+      </label>
+      <label class="row">
+        <span>自动连播与翻章</span>
+        <input type="checkbox" id="autoPlay" class="switch" />
+      </label>
+      <p class="tip">只答题时关闭连播，题目处理选「AI 自动作答」。插件会留在当前页，不控制视频、静音或阅读。</p>
+      <label class="row">
+        <span>课程标签页静音</span>
+        <input type="checkbox" id="mute" class="switch" />
+      </label>
+      <label class="row">
+        <span>题目处理</span>
+        <select id="quizMode">
+          <option value="skip">跳过</option>
+          <option value="manual">我来作答</option>
+          <option value="ai">AI 自动作答</option>
+        </select>
+      </label>
+      <label class="row"><span>AI 答题后自动提交</span><input type="checkbox" id="autoSubmitQuiz" class="switch" /></label>
+      <p class="tip">默认关闭。开启后，全部题目填入并核验后才提交；已填完的本页也会立即生效。开启连播后，提交成功才会继续翻章。</p>
+      <label class="row"><span>自动阅读文档</span><input type="checkbox" id="autoReadMaterials" class="switch" /></label>
+      <p class="tip">逐屏滚动文档，等待任务点真正完成后继续。阅读时保持课程标签页在前台；可关闭以自行阅读。</p>
+      <label class="row">
+        <span>播放倍速</span>
+        <select id="rate">
+          <option value="1">1x（推荐）</option>
+          <option value="1.25">1.25x</option>
+          <option value="1.5">1.5x</option>
+          <option value="2">2x</option>
+        </select>
+      </label>
+    </section>
+
+    <section class="card">
+      <div class="row head">
+        <span>AI 接口（OpenAI 兼容）</span>
+      </div>
+      <div class="row presets">
+        <button class="btn small" data-preset="deepseek">DeepSeek</button>
+        <button class="btn small" data-preset="openai">OpenAI</button>
+        <button class="btn small" data-preset="ollama">本地模型</button>
+      </div>
+      <input class="input" id="aiBase" placeholder="Base URL，如 https://api.deepseek.com" />
+      <input class="input" id="aiKey" type="password" placeholder="API Key（仅存本地）" />
+      <input class="input" id="aiModel" placeholder="模型名，如 deepseek-flash" />
+      <label class="row"><span>图片/加密题读题</span><select id="aiInputMode">
+        <option value="auto">自动识别模型能力</option><option value="vision">启用图片读题</option><option value="text">仅文字</option>
+      </select></label>
+      <p class="tip">DeepSeek Flash 支持图片。读题时会滚动并截取题目区域，请保持课程页在前台。</p>
+      <div class="row actions">
+        <button id="saveAi" class="btn">保存</button>
+        <button id="testAi" class="btn">测试连通</button>
+        <span id="aiHint" class="hint"></span>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="row head">
+        <span>页面诊断</span>
+        <button id="diag" class="btn small">导出</button>
+      </div>
+      <p class="tip">在课程播放页点「导出」，把结果发给我，可精准适配该站点。</p>
+      <textarea id="diagOut" spellcheck="false" placeholder="诊断结果会显示在这里"></textarea>
+      <div class="row actions">
+        <button id="copy" class="btn">复制</button>
+        <span id="copyHint" class="hint"></span>
+      </div>
+    </section>
+
+    <footer>Edge / Chrome 通用 · 自动续播 · AI 答题与可选自动提交</footer>
+
+    <script src="../shared/site-policy.js"></script>
+    <script src="popup.js"></script>
+  </body>
+</html>
