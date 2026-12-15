@@ -6,6 +6,17 @@
 'use strict';
 if (typeof importScripts === 'function') importScripts('shared/site-policy.js', 'window-focus.js', 'tab-mute.js', 'shared/answers.js', 'visual-background.js', 'reload-helper.js');
 
+function endpoint(value) {
+  let url;
+  try { url = new URL(value); } catch { throw new Error('接口地址无效'); }
+  const local = ['localhost','127.0.0.1','[::1]'].includes(url.hostname);
+  if (url.username || url.password || url.search || url.hash) throw new Error('接口地址不能包含账号、密码、查询参数或片段');
+  if (url.protocol !== 'https:' && !(local && url.protocol === 'http:')) throw new Error('远程接口必须使用 HTTPS');
+  return { local, url };
+}
+function isDeepSeek(base) {
+  try { return endpoint(base).url.origin === 'https://api.deepseek.com'; } catch { return false; }
+}
 const ENDPOINT_SUFFIX = '/chat/completions';
 
 /**
@@ -26,7 +37,7 @@ const DEEPSEEK_MODEL_FIX = {
 
 /** 把用户填的模型名收敛成官方 ID，返回 [最终模型, 修正说明] */
 function normalizeModel(model, base) {
-  if (!/deepseek/i.test(base)) return [model, ''];
+  if (!isDeepSeek(base)) return [model, ''];
   const key = String(model || '')
     .trim()
     .toLowerCase()
@@ -63,13 +74,20 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if ((message.type === 'CA_ASK' || message.type === 'CA_CANCEL_ASK') && !trustedSender(sender)) {
     sendResponse({ ok: false, error: '请求来源不受信任' }); return false;
   }
-  const key = requestKey(sender, message.requestId);
+  if (message.type === 'CA_PANEL') {
+    if (!trustedSender(sender) || !sender.tab || !(sender.frameId > 0) ||
+        !['quiz','answers'].includes(message.kind)) return false;
+    chrome.tabs.sendMessage(sender.tab.id, {type:'CA_PANEL_DISPLAY', kind:message.kind,
+      data:message.data, page:sender.tab.url}, {frameId:0}, () => { void chrome.runtime.lastError; });
+    return false;
+  }
+  if (message.type !== 'CA_ASK' && message.type !== 'CA_CANCEL_ASK') return false;
+  const key = requestKey(sender, message.requestId || crypto.randomUUID());
   if (message.type === 'CA_CANCEL_ASK') {
     const controller = activeRequests.get(key);
     if (controller) controller.abort();
     sendResponse({ ok: true }); return false;
   }
-  if (message.type !== 'CA_ASK') return false;
   const controller = new AbortController();
   activeRequests.set(key, controller);
   askModel(message.payload, (done,total) => {
@@ -109,15 +127,13 @@ async function askModel(payload, progress = () => {}, signal) {
   if (!base) throw new Error('未配置接口地址：请在扩展设置里填 Base URL（如 https://api.deepseek.com）');
 
   // DeepSeek 官方文档明确 base 不带 /v1，带了某些网关会 404
-  if (/deepseek/i.test(base)) base = base.replace(/\/v1$/i, '');
+  if (isDeepSeek(base)) base = base.replace(/\/v1$/i, '');
 
   const [model, modelNote] = normalizeModel(configuredModel, base);
 
   // 本地模型（Ollama / LM Studio / one-api）不校验 Key，允许留空
-  const isLocal = /^https?:\/\/(127\.0\.0\.1|localhost|\[::1\])(:\d+)?/i.test(base);
+  const {local:isLocal} = endpoint(base);
   if (!apiKey && !isLocal) throw new Error('未配置 API Key：请在扩展设置里填写');
-  // 远程接口必须走 HTTPS，否则 API Key 和题目截图会以明文在网络上传输
-  if (!isLocal && !/^https:\/\//i.test(base)) throw new Error('远程接口地址必须以 https:// 开头，以免 API Key 被明文传输');
 
   const questions = ((payload && payload.questions) || []).map((q) => ({ ...q,
     visualReady: typeof supportsVisual === 'function' && supportsVisual({ ...cfg, model }) && q.visualReady === true &&
@@ -219,7 +235,7 @@ async function askOnce({ base, apiKey, model, questions, signal }) {
     ],
   };
   // 数理题优先推理质量；最终仅解析 content 中的结构化答案。
-  if (/deepseek/i.test(base)) {
+  if (isDeepSeek(base)) {
     body.thinking = { type: 'enabled' };
     body.reasoning_effort = 'high';
     delete body.temperature;
@@ -232,6 +248,7 @@ async function askOnce({ base, apiKey, model, questions, signal }) {
   let res, json;
   try {
   res = await fetch(base + ENDPOINT_SUFFIX, {
+    credentials: 'omit', redirect: 'error',
     method: 'POST',
     headers,
     body: JSON.stringify(body),
@@ -275,13 +292,13 @@ async function askOnce({ base, apiKey, model, questions, signal }) {
 function statusHint(status, errText, base) {
   const text = String(errText || '');
   if (status === 400 && /model/i.test(text)) {
-    return /deepseek/i.test(base) ? '（模型名不被支持，DeepSeek 请填 deepseek-flash）' : '（模型名不被支持）';
+    return isDeepSeek(base) ? '（模型名不被支持，DeepSeek 请填 deepseek-flash）' : '（模型名不被支持）';
   }
   if (status === 400) return '（请求格式有问题）';
   if (status === 401 || status === 403) return '（API Key 无效或没有权限）';
   if (status === 402) return '（账户余额不足）';
   if (status === 404) {
-    return /deepseek/i.test(base) ? '（地址不对，DeepSeek 用 https://api.deepseek.com，不要带 /v1）' : '（地址不对）';
+    return isDeepSeek(base) ? '（地址不对，DeepSeek 用 https://api.deepseek.com，不要带 /v1）' : '（地址不对）';
   }
   if (status === 429) return '（请求太频繁，稍后再试）';
   return '';

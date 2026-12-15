@@ -26,7 +26,7 @@
     return frameToken + ':' + nodeIds.get(el) + ':' + V.sourceOf(el);
   }
   function post(target, kind, payload) {
-    try { target.postMessage({ __caOrder: 1, kind, ...payload }, '*'); } catch (_) {}
+    try { globalThis.CASitePolicy.post(target, { __caOrder: 1, kind, ...payload }); } catch (_) {}
   }
   function frames() { return NS.utils.deepQueryAll('iframe,frame', 30000).filter((el) => el.isConnected); }
   // Background timer throttling is not a revocation. Keep ownership until an explicit grant changes it.
@@ -103,6 +103,7 @@
     return summary;
   }
   window.addEventListener('message', (event) => {
+    if (!globalThis.CASitePolicy?.samePlatform(event.origin, location.href) || event.source === window) return;
     if (NS.SiteScope && !NS.SiteScope.active) return;
     const data = event.data;
     if (!data || data.__caOrder !== 1) return;
@@ -112,6 +113,7 @@
       if (typeof data.foregroundActive === 'boolean') foregroundActive = data.foregroundActive;
       V.foregroundPolicy = { required: inheritedForeground || V.requiresForeground(), active: foregroundActive };
     } else if (data.kind === 'inventory' && frames().some((el) => el.contentWindow === event.source)) {
+      globalThis.CASitePolicy.rememberChild(event);
       children.set(event.source, { count: Math.max(0,Number(data.count) || 0), pending: data.pending === true,
         token: typeof data.token === 'string' ? data.token : '', at: Date.now(),
         frameSrc: (frames().find((el) => el.contentWindow === event.source).src || ''),

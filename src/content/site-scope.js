@@ -30,11 +30,17 @@
     if (!scope.active || data.kind !== 'request' || typeof data.token !== 'string' || data.token.length > 100 || !policy.isCourseFrame(data.href) || !policy.samePlatform(event.origin,location.href)) return;
     const frame = Array.from(document.querySelectorAll('iframe,frame')).find(el => el.contentWindow === event.source);
     if (!frame || !policy.isCourseFrame(frame.src) || new URL(data.href).origin !== event.origin) return;
+    policy.rememberChild(event);
     event.source.postMessage({ __caScope: 1, kind: 'grant', token: data.token }, event.origin);
   });
   if (!active) {
-    const request = () => window.parent.postMessage({ __caScope: 1, kind: 'request', token, href: location.href }, '*');
-    request(); timer = setInterval(request, 500);
+    const request = () => globalThis.CASitePolicy.post(window.parent, { __caScope: 1, kind: 'request', token, href: location.href });
+    let attempts = 0;
+    request();
+    timer = setInterval(() => {
+      if (++attempts >= 60) { clearInterval(timer); timer = null; return; }
+      request();
+    }, 500);
   }
   window.addEventListener('pagehide', () => { if (timer) clearInterval(timer); timer = null; callbacks.length = 0; });
 })();

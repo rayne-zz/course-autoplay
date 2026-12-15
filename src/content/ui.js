@@ -190,7 +190,7 @@
     const host = document.createElement('div');
     host.id = HOST_ID;
     host.style.cssText = 'position:fixed;inset:auto 16px 16px auto;margin:0;padding:0;border:0;background:transparent;overflow:visible;z-index:2147483646;';
-    shadow = host.attachShadow({ mode: 'open' });
+    shadow = host.attachShadow({ mode: 'closed' });
     shadow.innerHTML = HTML;
     (document.body || document.documentElement).appendChild(host);
 
@@ -367,7 +367,7 @@
     if (NS.SiteScope && !NS.SiteScope.active) return;
     const data = event.data;
     if (!data || data.__ca !== 1) return;
-    if (!globalThis.CASitePolicy || !globalThis.CASitePolicy.samePlatform(event.origin, location.href)) return;
+    if (!event.source || event.source === window || !globalThis.CASitePolicy || !globalThis.CASitePolicy.samePlatform(event.origin, location.href)) return;
     if (data.kind === 'quiz-presence') {
       if (data.active) remoteQuestions.set(event.source, Date.now()); else remoteQuestions.delete(event.source);
       if (data.active) api.mount();
@@ -379,8 +379,6 @@
     else if (data.kind === 'phase') api.setPhase(data.phase, data.text);
     else if (data.kind === 'progress') api.progress(data.ratio);
     else if (data.kind === 'meta') api.setMeta(data.text);
-    else if (data.kind === 'quiz') api.showQuiz(data.info);
     else if (data.kind === 'quiz-hide') api.hideQuiz();
-    else if (data.kind === 'answers') api.showAnswers(data.rows || []);
   });
 })();

@@ -10,7 +10,7 @@ const path = require('path');
 
 const src = fs.readFileSync(path.join(__dirname, '..', 'src', 'background.js'), 'utf8');
 
-const sandbox = {
+const sandbox = { URL,
   chrome: {
     runtime: { onMessage: { addListener() {} } },
     storage: { local: { get: (d, cb) => cb({}) } },

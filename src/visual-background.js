@@ -21,7 +21,12 @@ async function captureQuestionImage(payload, sender) {
   const tab = await chrome.tabs.get(sender.tab.id);
   if (!tab.active) throw new Error('请保持课程标签页在前台，再点「重新识别」');
   lastScreenshotAt = Date.now();
-  const data = await chrome.tabs.captureVisibleTab(tab.windowId, { format: 'png' });
+  let data;
+  try { data = await chrome.tabs.captureVisibleTab(tab.windowId, { format: 'png' }); }
+  catch (err) {
+    if (/activeTab|all_urls|permission/i.test(err.message)) throw new Error('请在当前课程页点一次插件图标授权读图，再点「重新识别」');
+    throw err;
+  }
   const active = await chrome.tabs.query({ active: true, windowId: tab.windowId });
   if (!active.some((item) => item.id === tab.id)) throw new Error('标签页已切换，本次题目取图已取消');
   const bitmap = await createImageBitmap(await (await fetch(data)).blob());
@@ -41,6 +46,7 @@ async function captureQuestionImage(payload, sender) {
 chrome.runtime.onMessage.addListener((message, sender, respond) => {
   if (!message) return false;
   if (message.type === 'CA_AI_CAPS') {
+    if (!trustedSender(sender)) { respond({ok:false,error:'请求来源不受信任'}); return false; }
     readAiConfig().then((cfg) => respond({ ok: true, data: { vision: supportsVisual(cfg) } }));
     return true;
   }

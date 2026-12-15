@@ -49,7 +49,7 @@
       return;
     }
     try {
-      window.top.postMessage(Object.assign({ __ca: 1, kind }, payload), '*');
+      globalThis.CASitePolicy.post(window.top, Object.assign({ __ca: 1, kind }, payload));
     } catch (e) {
       /* 跨域受限时静默 */
     }
@@ -95,7 +95,7 @@
   function postToTop(kind, payload) {
     if (isTop) return;
     try {
-      window.top.postMessage(Object.assign({ __ca: 1, kind }, payload), '*');
+      globalThis.CASitePolicy.post(window.top, Object.assign({ __ca: 1, kind }, payload));
     } catch (e) {
       /* 跨域受限时静默 */
     }
@@ -125,7 +125,7 @@
   const initialTaskLists = new WeakSet();
   const emptyChapter = { key: '', since: 0, attempted: false, startedAt: Date.now() };
   function confirmedEmpty(info) {
-    return info.empty && info.ready && !info.blocked && info.mediaCount === 0 && !NS.ui.hasQuestions();
+    return info.empty && info.ready && !info.blocked && info.mediaCount === 0 && !questionsPending();
   }
   async function maybeAdvanceEmptyChapter() {
     if (!isTop || !NS.playbackEnabled() || state.busy || state.hwBusy || state.quizTrying) return;
@@ -152,7 +152,7 @@
   }
   const materialAdvance={key:'',since:0,attempted:false,startedAt:Date.now()};
   function materialPending(){const m=NS.PlaybackOrder.materialInfo();return m.count>0&&(m.pending||m.blocked||!m.ready);}
-  function completedMaterial(info){return info.count>0&&!info.pending&&!info.blocked&&info.ready&&!info.mediaPending&&!NS.ui.hasQuestions();}
+  function completedMaterial(info){return info.count>0&&!info.pending&&!info.blocked&&info.ready&&!info.mediaPending&&!questionsPending();}
   async function maybeAdvanceMaterial(){
     if(!isTop||!NS.playbackEnabled()||state.busy||state.hwBusy||state.quizTrying||state.submissionRoute)return;
     if(!/\/mycourse\/studentstudy\/?$/i.test(location.pathname))return;
@@ -171,14 +171,14 @@
   }
   const introAdvance={key:'',since:0,attempted:false};
   async function maybeAdvanceIntro(){
-    if(!isTop||!NS.playbackEnabled()||state.busy||state.hwBusy||state.quizTrying||state.submissionRoute||NS.ui.hasQuestions())return;
+    if(!isTop||!NS.playbackEnabled()||state.busy||state.hwBusy||state.quizTrying||state.submissionRoute||questionsPending())return;
     if(!/\/mycourse\/studentstudy\/?$/i.test(location.pathname))return;
     const material=NS.PlaybackOrder.materialInfo(),info=NS.Navigator.inspectIntroChapter();
     if(!info.eligible||material.count||material.mediaPending||!material.ready||material.blocked||NS.PlaybackOrder.count()){introAdvance.key='';return;}
     if(introAdvance.key!==info.key){introAdvance.key=info.key;introAdvance.since=Date.now();introAdvance.attempted=false;return;}
     if(introAdvance.attempted||Date.now()-introAdvance.since<3000)return;
     introAdvance.attempted=true;state.busy=true;setPhase('NAVIGATING');log('学习目标等文字说明已显示，继续后续未完成页面');
-    try{const r=await NS.Navigator.goNextUnfinished(null,{canClick:()=>NS.playbackEnabled()&&NS.Navigator.inspectIntroChapter().key===info.key&&!NS.ui.hasQuestions()&&!NS.PlaybackOrder.hasPending()});
+    try{const r=await NS.Navigator.goNextUnfinished(null,{canClick:()=>NS.playbackEnabled()&&NS.Navigator.inspectIntroChapter().key===info.key&&!questionsPending()&&!NS.PlaybackOrder.hasPending()});
       if(!r.ok)log('说明页未切换：'+r.reason,'err');
     }finally{state.busy=false;setPhase('IDLE');}
   }
@@ -349,13 +349,25 @@
   }
 
   /** 作业处理期间冻结顶层自动跳页：正在做题时绝不能被「下一节」打断 */
+  const holds = new Map();
+  function setHold(source, active) {
+    if (active) holds.set(source, Date.now() + 120000);
+    else holds.delete(source);
+    state.holdUntil = Math.max(0, ...holds.values());
+  }
+  function questionsPending() {
+    for (const [source, until] of holds) {
+      if (until <= Date.now() || source.closed) setHold(source, false);
+    }
+    return Date.now() < state.holdUntil || NS.ui.hasQuestions();
+  }
   function postHoldToTop() {
     if (isTop) {
-      state.holdUntil = Date.now() + 120000;
+      setHold(window, true);
       return;
     }
     try {
-      window.top.postMessage({ __ca: 1, kind: 'hold' }, '*');
+      globalThis.CASitePolicy.post(window.top, { __ca: 1, kind: 'hold' });
     } catch (e) {
       /* 跨域受限时静默 */
     }
@@ -446,6 +458,7 @@
       // Skip mode exits before lazy expansion above.
     } finally {
       state.hwBusy = false;
+      if (isTop) setHold(window,false); else postToTop('release-hold', {});
     }
   }
 
@@ -472,7 +485,7 @@
       return;
     }
     try {
-      window.top.postMessage({ __ca: 1, kind: 'quiz', info }, '*');
+      chrome.runtime.sendMessage({type:'CA_PANEL', kind:'quiz', data:info}, () => { void chrome.runtime.lastError; });
     } catch (e) {
       /* 忽略 */
     }
@@ -482,7 +495,7 @@
     const frames = document.querySelectorAll('iframe');
     for (let i = 0; i < frames.length && i < 20; i += 1) {
       try {
-        frames[i].contentWindow.postMessage(message, '*');
+        globalThis.CASitePolicy.post(frames[i].contentWindow, message);
       } catch (e) {
         /* 跨域时跳过 */
       }
@@ -513,7 +526,7 @@
       return;
     }
     try {
-      window.top.postMessage({ __ca: 1, kind: 'answers', rows }, '*');
+      chrome.runtime.sendMessage({type:'CA_PANEL', kind:'answers', data:rows}, () => { void chrome.runtime.lastError; });
     } catch (e) {
       /* 跨域受限时静默 */
     }
@@ -546,9 +559,15 @@
       return lastAiResult;
     }
 
+    postHoldToTop();
     const holdTimer = setInterval(postHoldToTop, 20000);
     let result;
-    try { result = await doRunAiAnswer(pre); } finally { clearInterval(holdTimer); }
+    try { result = await doRunAiAnswer(pre); } finally {
+      clearInterval(holdTimer);
+      if (!state.hwBusy) {
+        if (isTop) setHold(window,false); else postToTop('release-hold',{});
+      }
+    }
     if (result.ok) {
       lastAiCallAt = Date.now();
       lastAiFingerprint = fingerprint;
@@ -740,7 +759,7 @@
     } else {
       // 面板渲染在顶层，子 frame 要通知它收起
       try {
-        window.top.postMessage({ __ca: 1, kind: 'quiz-hide' }, '*');
+        globalThis.CASitePolicy.post(window.top, { __ca: 1, kind: 'quiz-hide' });
       } catch (e) {
         /* 忽略 */
       }
@@ -851,7 +870,7 @@
         return;
       }
 
-      if (NS.ui.hasQuestions()) { setPhase('PAUSED', '待检查题目'); return; }
+      if (questionsPending()) { setPhase('PAUSED', '待检查题目'); return; }
       if(materialPending()){setPhase('PAUSED','等待读完本页资料');return;}
 
       // 2) 部分平台播完会自动跳转，先观望 2.5 秒
@@ -928,7 +947,7 @@
 
   // ---------- 顶层：接子 frame 的播完通知 ----------
   async function onRemoteFinish(payload) {
-    if (!isTop || !NS.playbackEnabled() || NS.ui.hasQuestions() || materialPending()) return;
+    if (!isTop || !NS.playbackEnabled() || questionsPending() || materialPending()) return;
     if (payload.reason === 'task-done') {
       await U.waitFor(() => !NS.PlaybackOrder.hasPending(), 1800, 100);
     } else await U.sleep(1600);
@@ -958,7 +977,7 @@
   }
 
   async function topLevelGoNext() {
-    if (!NS.playbackEnabled() || state.busy || NS.ui.hasQuestions() || materialPending()) return;
+    if (!NS.playbackEnabled() || state.busy || questionsPending() || materialPending()) return;
     if (NS.config.stayInPage && NS.PlaybackOrder.hasPending()) return;
     state.busy = true;
     setPhase('NAVIGATING');
@@ -1043,7 +1062,6 @@
     );
     if (!changed || !NS.playbackEnabled()) return false;
 
-    NS.TaskPoint.reset();
     await U.sleep(900);
 
     if (!NS.playbackEnabled()) return false;
@@ -1063,7 +1081,7 @@
       const pending = state.submissionRoute;
       const unfinished = pending && !NS.Navigator.changed(pending);
       const canClick = () => NS.playbackEnabled() && (!options.quizMode || NS.config.quizMode === options.quizMode);
-      const result = unfinished ? await NS.Navigator.goNextUnfinished(V.video, {...options,canClick:()=>canClick() && !NS.ui.hasQuestions() && !NS.Navigator.changed(pending)}) : await NS.Navigator.goNext(V.video,{...options,canClick});
+      const result = unfinished ? await NS.Navigator.goNextUnfinished(V.video, {...options,canClick:()=>canClick() && !questionsPending() && !NS.Navigator.changed(pending)}) : await NS.Navigator.goNext(V.video,{...options,canClick});
       if (unfinished) { state.submissionRoute=null; if(!result.ok) {log(result.reason==='no-unfinished'?'后面没有未完成页面，已停止': '提交成功，但切换未完成页面失败：'+result.reason,'err');return false;} }
       if (result.ok) {
         log(`已点击「${result.label || '下一节'}」`, 'ok');
@@ -1112,7 +1130,7 @@
     if(!isTop||!before||!NS.playbackEnabled()||Date.now()<state.submissionNotBefore)return;
     if(NS.Navigator.changed(before)){state.submissionRoute=null;state.submissionWaiting='page-changed';return;}
     if(state.busy||state.hwBusy||state.quizTrying){state.submissionWaiting='busy';return;}
-    if(NS.ui.hasQuestions()){state.submissionWaiting='other-questions';return;}
+    if(questionsPending()){state.submissionWaiting='other-questions';return;}
     if(NS.PlaybackOrder.hasPending()){state.submissionWaiting='media';return;}
     if(materialPending()){state.submissionWaiting='reading';return;}
     state.busy=true;state.submissionWaiting='navigating';
@@ -1121,7 +1139,7 @@
   }
   // A click is not success. A graded review page also survives replacement of the work iframe.
   window.addEventListener('ca-quiz-submitted',async event=>{
-    state.holdUntil=0;
+    setHold(window, false);
     if (!NS.playbackEnabled()) { log('已提交，留在当前页','ok'); return; }
     log(event.detail.reviewed?'平台已进入已批阅页面，继续未完成任务':'平台已确认题目提交成功','ok');
     if(event.detail.kind==='video'&&V.video){resumeAfterQuiz();return;}
@@ -1149,7 +1167,7 @@
       if (!active && hadLocalQuestions) {
         NS.QuizSolver.cancelPending(); state.hwKey = ''; state.hwExpanded = '';
         lastAiResult = null; lastAnswerRows = [];
-        state.holdUntil = 0;
+        setHold(window, false);
         if (state.phase === 'QUIZ' || state.phase === 'PAUSED') setPhase(V.video ? 'PLAYING' : 'IDLE');
       }
       hadLocalQuestions = active;
@@ -1159,13 +1177,6 @@
     reportQuestions();
     setInterval(reportQuestions, 1000);
     window.addEventListener('pagehide', () => { NS.QuizSolver.cancelPending(); postToTop('quiz-presence', { active: false }); });
-
-    // DOM 标记：popup 据此判断脚本是否已注入（跨 world 可读，比全局变量可靠）
-    try {
-      document.documentElement.setAttribute('data-ca-installed', '1');
-    } catch (e) {
-      /* 忽略 */
-    }
 
     V.onFinish = handleFinish;
     V.onVideoChange = (v) => {
@@ -1195,6 +1206,7 @@
     let previousQuizMode = NS.config.quizMode;
     let allowedToSubmit=NS.config.enabled && NS.config.quizMode==='ai' && NS.config.autoSubmitQuiz===true;
     NS.onConfigChange(() => {
+      if (!NS.config.enabled || previousQuizMode !== NS.config.quizMode) { holds.clear(); state.holdUntil = 0; }
       if (!NS.playbackEnabled()) {
         V.detach(); V.video = null; V.lastScanAt = 0; V.restoreMute();
         clearTimeout(state.navTimer); state.navTimer = null;
@@ -1217,9 +1229,10 @@
     // 接收子 frame 的播完通知（仅顶层实际处理）
     window.addEventListener('message', (event) => {
       const data = event.data;
+      if (NS.SiteScope && !NS.SiteScope.active) return;
       if (!data || data.__ca !== 1) return;
       // 只信任同一课程平台下的框架，防止嵌入的第三方 iframe 伪造翻页/作答指令
-      if (!globalThis.CASitePolicy || !globalThis.CASitePolicy.samePlatform(event.origin, location.href)) return;
+      if (!event.source || event.source === window || !globalThis.CASitePolicy || !globalThis.CASitePolicy.samePlatform(event.origin, location.href)) return;
 
       if (isTop) {
         state.hasRemote = true;
@@ -1233,17 +1246,18 @@
         // Unscoped completion messages cannot identify the current video and are ignored.
         // 子 frame 正在处理作业：冻结顶层的自动跳页一段时间
         else if (data.kind === 'hold') {
-          state.holdUntil = Date.now() + 120000;
-        }
-        // 子 frame 算出的答案解析在顶层展示，这里同步一份供「复制全部」用
-        else if (data.kind === 'answers') lastAnswerRows = data.rows || [];
+          setHold(event.source, true);
+        } else if (data.kind === 'release-hold' || (data.kind === 'quiz-presence' && !data.active)) setHold(event.source, false);
         return;
       }
 
       // 子 frame：接收顶层转发过来的题目面板操作（只接受父框架下发的指令）
       if (event.source !== window.parent) return;
       if (data.kind === 'cancel-quiz') { NS.QuizSolver.cancelPending(); broadcastToFrames(data); }
-      else if (data.kind === 'quiz-action') handleQuizAction(data.action, data.value);
+      else if (data.kind === 'quiz-action') {
+        if (NS.QuizSolver.capture().length) handleQuizAction(data.action, data.value);
+        else broadcastToFrames(data);
+      }
       // 同页多视频：顶层播完广播，持有任务列表的 frame 负责切下一个，并继续传给更深的子 frame
       else if (data.kind === 'finish-handoff') {
         tryHandoffNextTask();
@@ -1262,8 +1276,17 @@
     }, 600);
   }
 
-  NS.controller = { version:'2.0.5', state, forceNext, toggleEnabled, tick };
-  chrome.runtime.onMessage.addListener((message) => {
+  NS.controller = { version:chrome.runtime.getManifest?.()?.version || '', state, forceNext, toggleEnabled, tick };
+  chrome.runtime.onMessage.addListener((message, sender) => {
+    if (message?.type === 'CA_PANEL_DISPLAY') {
+      if (!isTop || sender?.id !== chrome.runtime.id || sender.tab || !NS.config.enabled ||
+          message.page !== location.href || (NS.SiteScope && !NS.SiteScope.active)) return;
+      if (message.kind === 'answers' && Array.isArray(message.data)) {
+        lastAnswerRows = message.data;
+        showAnswersPanel(lastAnswerRows);
+      } else if (message.kind === 'quiz') showQuizPanel(message.data);
+      return;
+    }
     if (!message || message.type !== 'CA_AI_PROGRESS' || !NS.QuizSolver.isRequestCurrent(message.requestId)) return;
     log('模型处理进度：' + message.done + '/' + message.total + ' 题');
   });

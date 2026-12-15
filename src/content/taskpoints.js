@@ -20,7 +20,6 @@
   const NAV_TEXT = /^(上一节|下一节|上一页|下一页|上一个|下一个|返回|更多|收起|展开)$/;
 
   const taskPoint = {
-    _cache: { at: 0, value: false },
     _completedItems: new WeakSet(),
 
     /** Only an indicator within this video's own attachment may finish it. */
@@ -54,46 +53,6 @@
       if (target.tagName === 'VIDEO' && /\/ananas\/modules\/video\//i.test(location.href) &&
           document.querySelectorAll('video').length === 1) return markerIn(document.body);
       return null;
-    },
-
-    /** 页面是否已出现「任务点已完成」标记（1.2 秒缓存，避免每轮全页扫） */
-    isCompleted(scope) {
-      if (scope) {
-        return Array.from(scope.querySelectorAll('span,div,p,i,em,li')).some((el) =>
-          U.isVisible(el) && U.rawText(el).length <= 14 && DONE_TEXT.test(U.rawText(el)));
-      }
-      const now = Date.now();
-      if (now - this._cache.at < 1200) return this._cache.value;
-      this._cache.at = now;
-
-      const body = document.body;
-      if (!body) {
-        this._cache.value = false;
-        return false;
-      }
-
-      const raw = body.textContent || '';
-      if (!DONE_TEXT.test(raw)) {
-        this._cache.value = false;
-        return false;
-      }
-
-      // 命中关键词后再确认是可见元素，排除隐藏模板与注释节点
-      let value = false;
-      const nodes = U.deepQueryAll('span,div,p,i,em,li', 20000);
-      for (let i = 0; i < nodes.length; i += 1) {
-        const el = nodes[i];
-        if (el.childElementCount > 3) continue;
-        const text = U.rawText(el);
-        if (!text || text.length > 14 || !DONE_TEXT.test(text)) continue;
-        if (U.isVisible(el)) {
-          value = true;
-          break;
-        }
-      }
-
-      this._cache.value = value;
-      return value;
     },
 
     /** 收集页面内可能代表任务点/小节条目的节点 */
@@ -194,11 +153,6 @@
       return !!this.findNextItem();
     },
 
-    /** 标记刷新：换页后旧缓存作废 */
-    reset() {
-      this._cache.at = 0;
-      this._cache.value = false;
-    },
   };
 
   NS.TaskPoint = taskPoint;

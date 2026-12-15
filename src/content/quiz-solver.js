@@ -73,7 +73,12 @@
 
   const mooc = globalThis.CASitePolicy?.isMooc(location.href);
   function moocLimited() {
-    return !!mooc && /并发限制|操作过于频繁|请求过于频繁/.test(document.body?.innerText || '');
+    if (!mooc) return false;
+    const alerts = '[role="dialog"],[role="alert"],[aria-modal="true"],.ant-message-notice,.ant-notification-notice,.ant-modal-content,.m-dialog,.m-popover,.m-toast,.m-notice,.m-modal,.u-dialog,.j-dialog,.m-layer';
+    return Array.from(document.querySelectorAll(alerts)).some(el =>
+      !el.closest('section [contenteditable],.m-question,.m-choiceQuestion,.j-question') &&
+      !el.querySelector('input[type=radio],input[type=checkbox],[contenteditable=true]') &&
+      /并发限制|操作过于频繁|请求过于频繁/.test(el.textContent || '') && U.isVisible(el));
   }
   function moocReady() { return !mooc || (!document.hidden && !moocLimited()); }
 
@@ -779,7 +784,7 @@
             try {
               const text = '正在读取第 ' + (groups[i].number || i + 1) + ' 题图片（' + (i + 1) + '/' + groups.length + '）';
               if (window.top === window.self) NS.ui && NS.ui.log(text);
-              else window.top.postMessage({ __ca: 1, kind: 'log', text }, '*');
+              else globalThis.CASitePolicy.post(window.top, { __ca: 1, kind: 'log', text });
               q.images = await NS.QuestionCapture.capture(groups[i], job);
               if (job) job.check();
               q.visualReady = true;

@@ -1,0 +1,35 @@
+name: Release
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    uses: ./.github/workflows/ci.yml
+  publish:
+    needs: verify
+    if: github.ref_type == 'tag' || github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Package extension
+        run: |
+          version=$(node -p "require('./manifest.json').version")
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+            test "$GITHUB_REF_NAME" = "v$version"
+          fi
+          zip -q -r "course-autoplay-v$version.zip" manifest.json src icons
+          unzip -t "course-autoplay-v$version.zip"
+          echo "TAG=v$version" >> "$GITHUB_ENV"
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create "$TAG" "course-autoplay-$TAG.zip" --target "$GITHUB_SHA" --title "Course Autoplay $TAG" --notes "下载 course-autoplay-$TAG.zip，解压后在 Chrome 或 Edge 扩展管理页加载包含 manifest.json 的文件夹。"

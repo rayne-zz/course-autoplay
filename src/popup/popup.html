@@ -63,6 +63,7 @@
         <button class="btn small" data-preset="openai">OpenAI</button>
         <button class="btn small" data-preset="ollama">本地模型</button>
       </div>
+      <p class="tip">需要读图时，请先在当前课程页点一次插件图标。保存自定义接口时，请核对浏览器提示的域名。</p>
       <input class="input" id="aiBase" placeholder="Base URL，如 https://api.deepseek.com" />
       <input class="input" id="aiKey" type="password" placeholder="API Key（仅存本地）" />
       <input class="input" id="aiModel" placeholder="模型名，如 deepseek-flash" />
@@ -71,7 +72,7 @@
       </select></label>
       <p class="tip">DeepSeek Flash 支持图片。读题时会滚动并截取题目区域，请保持课程页在前台。</p>
       <div class="row actions">
-        <button id="saveAi" class="btn">保存</button>
+        <button type="button" id="saveAi" class="btn">保存</button>
         <button id="testAi" class="btn">测试连通</button>
         <span id="aiHint" class="hint"></span>
       </div>

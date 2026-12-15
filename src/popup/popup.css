@@ -21,22 +21,8 @@ header {
 }
 
 .logo {
-  width: 30px;
-  height: 30px;
-  border-radius: 9px;
-  background: linear-gradient(135deg, #2563eb, #7c3aed);
-  flex: 0 0 auto;
-  position: relative;
-}
-
-.logo::after {
-  content: "";
-  position: absolute;
-  left: 11px;
-  top: 9px;
-  border-left: 9px solid #fff;
-  border-top: 6px solid transparent;
-  border-bottom: 6px solid transparent;
+  width: 30px; height: 30px; flex: 0 0 auto;
+  background: url("../../icons/48.png") center / contain no-repeat;
 }
 
 h1 {

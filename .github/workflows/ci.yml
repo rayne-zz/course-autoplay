@@ -1,0 +1,41 @@
+name: Tests
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_call:
+permissions:
+  contents: read
+jobs:
+  unit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: node --test $(find tests -name '*.test.js' ! -name browser.test.js)
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Prepare browser
+        run: |
+          npm install --no-save --ignore-scripts playwright@1.56.1
+          node -e "require('playwright')"
+          echo "CHROME_PATH=$(which google-chrome)" >> "$GITHUB_ENV"
+      - run: node --test tests/browser.test.js
+        env:
+          COURSE_TEST_SHARD: ${{ matrix.shard }}/3

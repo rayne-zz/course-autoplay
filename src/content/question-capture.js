@@ -10,21 +10,26 @@
   const savedViews = new Map();
   function control(rect) {
     if (rect.action === 'begin') {
+      if (savedViews.size) throw new Error('正在读取其他题目，请稍后重试');
       const panel = document.getElementById('__ca_panel_host__');
       const scrollers = Array.from(document.querySelectorAll('main,section,div')).filter((el) =>
         el.scrollHeight > el.clientHeight || el.scrollWidth > el.clientWidth);
       savedViews.set(rect.session, { x: scrollX, y: scrollY, panel, visibility: panel && panel.style.visibility,
         scrollers: scrollers.map((el) => [el, el.scrollLeft, el.scrollTop]) });
+      const saved = savedViews.get(rect.session);
+      saved.timer = setTimeout(() => control({action:'end',session:rect.session}), 30000);
       if (panel) panel.style.visibility = 'hidden';
     } else if (rect.action === 'end') {
       const saved = savedViews.get(rect.session);
       if (!saved) return;
+      clearTimeout(saved.timer);
       savedViews.delete(rect.session);
       saved.scrollers.forEach(([el,x,y]) => { el.scrollLeft=x; el.scrollTop=y; });
       window.scrollTo(saved.x,saved.y);
       if (saved.panel) saved.panel.style.visibility=saved.visibility;
     }
   }
+  window.addEventListener('pagehide', () => { for (const session of savedViews.keys()) control({action:'end',session}); });
   function message(type, payload) {
     return new Promise((resolve, reject) => {
       chrome.runtime.sendMessage({ type, payload }, (reply) => {
@@ -41,10 +46,11 @@
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => { pending.delete(id); reject(new Error('无法定位题目所在的嵌套页面')); }, 3000);
       pending.set(id, { resolve, reject, timer });
-      window.parent.postMessage({ __caCapture: 1, kind: 'locate', id, rect }, '*');
+      globalThis.CASitePolicy.post(window.parent, { __caCapture: 1, kind: 'locate', id, rect });
     });
   }
   window.addEventListener('message', async (event) => {
+    if (!globalThis.CASitePolicy?.samePlatform(event.origin, location.href) || event.source === window) return;
     if (NS.SiteScope && !NS.SiteScope.active) return;
     const data = event.data;
     if (!data || data.__caCapture !== 1) return;
@@ -59,15 +65,15 @@
       try {
         if (data.rect.action) {
           const rect = await toTop(data.rect);
-          event.source.postMessage({ __caCapture: 1, kind: 'located', id: data.id, rect }, '*');
+          event.source.postMessage({ __caCapture: 1, kind: 'located', id: data.id, rect }, event.origin);
           return;
         }
         const r = host.getBoundingClientRect();
         const sx = r.width / (host.offsetWidth || r.width), sy = r.height / (host.offsetHeight || r.height);
         const rect = await toTop({ x: r.left + (host.clientLeft + data.rect.x) * sx,
           y: r.top + (host.clientTop + data.rect.y) * sy, width: data.rect.width * sx, height: data.rect.height * sy });
-        event.source.postMessage({ __caCapture: 1, kind: 'located', id: data.id, rect }, '*');
-      } catch (err) { event.source.postMessage({ __caCapture: 1, kind: 'located', id: data.id, error: err.message }, '*'); }
+        event.source.postMessage({ __caCapture: 1, kind: 'located', id: data.id, rect }, event.origin);
+      } catch (err) { event.source.postMessage({ __caCapture: 1, kind: 'located', id: data.id, error: err.message }, event.origin); }
     }
   });
   async function capture(group, job) {
@@ -76,8 +82,9 @@
     const container = group.container;
     await document.fonts.ready;
     await Promise.all(Array.from(container.querySelectorAll('img')).map((img) => img.decode ? img.decode().catch(() => {}) : null));
-    const session = Date.now() + ':' + (++serial);
-    await toTop({ action: 'begin', session });
+    const session = crypto.randomUUID?.() || Date.now() + ':' + (++serial);
+    try { await toTop({ action: 'begin', session }); }
+    catch (err) { await toTop({action:'end',session}).catch(()=>{}); throw err; }
     const saved = { x: scrollX, y: scrollY };
     const scrollers = [];
     for (let cur = container.parentElement; cur; cur = cur.parentElement) {

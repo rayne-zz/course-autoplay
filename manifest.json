@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "课程视频自动续播",
-  "version": "2.0.5",
+  "version": "2.1.0",
   "description": "学习通和中国大学 MOOC 课程页支持独立 AI 答题、视频续播及可选自动提交。",
   "permissions": [
     "storage",
@@ -9,14 +9,24 @@
     "activeTab"
   ],
   "host_permissions": [
-    "<all_urls>"
+    "*://*.chaoxing.com/*",
+    "https://www.icourse163.org/*",
+    "https://icourse163.org/*",
+    "https://api.deepseek.com/*",
+    "https://api.openai.com/*"
   ],
   "background": {
     "service_worker": "src/background.js"
   },
   "action": {
     "default_title": "课程自动续播",
-    "default_popup": "src/popup/popup.html"
+    "default_popup": "src/popup/popup.html",
+    "default_icon": {
+      "16": "icons/16.png",
+      "32": "icons/32.png",
+      "48": "icons/48.png",
+      "128": "icons/128.png"
+    }
   },
   "content_scripts": [
     {
@@ -51,5 +61,17 @@
         "src/content/main.js"
       ]
     }
-  ]
+  ],
+  "optional_host_permissions": [
+    "https://*/*",
+    "http://localhost/*",
+    "http://127.0.0.1/*",
+    "http://[::1]/*"
+  ],
+  "icons": {
+    "16": "icons/16.png",
+    "32": "icons/32.png",
+    "48": "icons/48.png",
+    "128": "icons/128.png"
+  }
 }

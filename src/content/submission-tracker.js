@@ -14,7 +14,7 @@
   const relays = new Map(), accepted = new Set();
   const automatic = () => NS.QuizSolver.moocReady() && NS.config.enabled && NS.config.quizMode === 'ai' && NS.config.autoSubmitQuiz === true;
   const records = () => (local ? [local] : []).concat(Array.from(relays.values()));
-  function send(target, action, data) { try { target.postMessage({ __caSubmit: 1, action, ...data }, '*'); } catch (_) {} }
+  function send(target, action, data) { try { globalThis.CASitePolicy.post(target, { __caSubmit: 1, action, ...data }); } catch (_) {} }
   function report(reason, dispatched = false) {
     const state = { reason, submitted: dispatched };
     NS.QuizSolver.lastSubmissionState = state;
@@ -77,7 +77,7 @@
       local = null;
       NS.QuizSolver.cancelPending();
       if (window === window.top) NS.ui.setQuestionPresence(false);
-      else try { window.top.postMessage({ __ca: 1, kind: 'quiz-presence', active: false }, '*'); } catch (_) {}
+      else try { globalThis.CASitePolicy.post(window.top, { __ca: 1, kind: 'quiz-presence', active: false }); } catch (_) {}
     }
     if (record.source) { send(record.source, 'accepted', { id: record.id }); relays.delete(record.id); }
     if (window !== window.top) send(window.parent, 'success', { id: record.id });
@@ -172,6 +172,7 @@
   }, true);
   document.addEventListener('submit', () => begin(), true);
   window.addEventListener('message', event => {
+    if (!globalThis.CASitePolicy?.samePlatform(event.origin, location.href) || event.source === window) return;
     if (NS.SiteScope && !NS.SiteScope.active) return;
     const data = event.data;
     if (!data || data.__caSubmit !== 1 || typeof data.id !== 'string' || data.id.length > 120) return;
@@ -185,7 +186,7 @@
           const groups = NS.QuizSolver.capture();
           if (groups.length && groups.every(g => !g.fields?.some(el => !el.readOnly && !el.disabled) && !g.options.some(o => o.input && !o.input.disabled))) {
             submitted = { href: location.href, keys: key(groups) };
-            try { window.top.postMessage({ __ca: 1, kind: 'quiz-presence', active: false }, '*'); } catch (_) {}
+            try { globalThis.CASitePolicy.post(window.top, { __ca: 1, kind: 'quiz-presence', active: false }); } catch (_) {}
           }
         }
       }

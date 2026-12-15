@@ -29,12 +29,12 @@
   const idFor=m=>'review:'+m.course+':'+m.chapter+':'+m.answer;
   const valid=m=>m&&[m.course,m.chapter,m.answer].every(v=>typeof v==='string'&&/^\d{1,32}$/.test(v));
   function matchesContext(meta,address){const c=context(address);return(!c.course||c.course===meta.course)&&(!c.chapter||c.chapter===meta.chapter)&&(!c.answer||c.answer===meta.answer);}
-  function send(target,action,id,meta){try{target.postMessage({__caReview:1,action,id,meta},'*');}catch(_){}}
+  function send(target,action,id,meta){try{globalThis.CASitePolicy.post(target, {__caReview:1,action,id,meta});}catch(_){}}
   function current(link){return link.href===location.href&&link.frame.isConnected&&link.frame.contentWindow===link.source&&link.src===link.frame.src;}
   function acknowledge(source,id){send(source,'accepted',id);}
   function clearPresence(){
     if(window===window.top)NS.ui.setQuestionPresence(false);
-    else try{window.top.postMessage({__ca:1,kind:'quiz-presence',active:false},'*');}catch(_){}
+    else try{globalThis.CASitePolicy.post(window.top, {__ca:1,kind:'quiz-presence',active:false});}catch(_){}
   }
   const previous=NS.SubmissionTracker.isSubmitted.bind(NS.SubmissionTracker);
   NS.SubmissionTracker.isReviewed=()=>!!evidence();
@@ -55,6 +55,7 @@
     inspect:()=>({reviewed:!!evidence(),acknowledged:!!own?.acked,relays:links.size}),
   };
   window.addEventListener('message',event=>{
+    if (!globalThis.CASitePolicy?.samePlatform(event.origin, location.href) || event.source === window) return;
     if (NS.SiteScope && !NS.SiteScope.active) return;
     const data=event.data;if(!data||data.__caReview!==1||typeof data.id!=='string'||data.id.length>120)return;
     if(event.source===window.parent&&window!==window.top&&data.action==='accepted'){

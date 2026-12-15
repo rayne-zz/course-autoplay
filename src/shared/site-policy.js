@@ -24,5 +24,25 @@
     const u = url(value);
     return isCourseRoot(value) || !isMooc(value) && official(value) && /^\/(?:mooc-ans\/)?(?:knowledge\/cards(?:\/|$)|ananas\/modules\/(?:video|audio|pdf|book|ppt|doc|document|office|read|epub)(?:\/|$)|screen\/(?:v2\/)?file(?:_|\/|$))/i.test(u.pathname);
   }
-  globalThis.CASitePolicy = { official, isMooc, samePlatform, isCourseRoot, isCourseFrame };
+  // Resolve the actual ancestor or the declared child origin. Never fall back to a wildcard.
+  const observed = new WeakMap();
+  function rememberChild(event) {
+    // A course viewer may redirect to another course host after loading.
+    if (event.source && globalThis.CASitePolicy.samePlatform(event.origin, location.href))
+      observed.set(event.source, event.origin);
+  }
+  function post(target, message) {
+    if (!target || target === window) return;
+    const chain = location.ancestorOrigins;
+    let origin;
+    if (target === window.parent) origin = chain?.[0];
+    else if (target === window.top) origin = chain?.[chain.length-1];
+    else {
+      const el = Array.from(document.querySelectorAll('iframe,frame')).find(f => f.contentWindow === target);
+      if (el) origin = observed.get(target) || url(el.src)?.origin;
+    }
+    if (!origin) try { origin = target.location.origin; } catch { return; }
+    if (globalThis.CASitePolicy.samePlatform(origin, location.href)) target.postMessage(message, origin);
+  }
+  globalThis.CASitePolicy = { rememberChild, post, official, isMooc, samePlatform, isCourseRoot, isCourseFrame };
 })();

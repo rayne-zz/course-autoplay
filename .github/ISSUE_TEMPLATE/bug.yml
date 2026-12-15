@@ -1,0 +1,28 @@
+name: 站点适配与故障反馈
+description: 反馈播放、阅读、题目处理或安装问题
+body:
+  - type: markdown
+    attributes:
+      value: 这是公开页面。请隐藏姓名、学号、课程及班级编号、链接参数、API Key 和作答内容。请勿上传原始诊断或浏览器配置。
+  - type: dropdown
+    id: site
+    attributes:
+      label: 使用场景
+      options:
+        - 学习通
+        - 中国大学 MOOC
+        - 插件安装或设置
+    validations:
+      required: true
+  - type: input
+    attributes:
+      label: 插件版本与浏览器
+      placeholder: 例如 v2.1.0，Chrome
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: 复现步骤、实际表现和预期结果
+      description: 说明是否开启连播和自动提交，以及最后一条提示。仅粘贴已脱敏的必要片段。
+    validations:
+      required: true

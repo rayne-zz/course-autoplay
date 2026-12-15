@@ -24,7 +24,7 @@ test('多选数组、判断题、图片题和简答题', () => {
 });
 function background(responses) {
   const calls = [];
-  const sandbox = { CAnswer: A, console, AbortController, setTimeout, clearTimeout,
+  const sandbox = { URL, CAnswer: A, console, AbortController, setTimeout, clearTimeout,
     chrome: { runtime: { onMessage: { addListener() {} } }, storage: { local: { get: (d, cb) => cb({ ai: { baseUrl: 'http://localhost:11434/v1', model: 'test' } }) } } },
     fetch: async (url, init) => {
       const body = JSON.parse(init.body); calls.push(body);

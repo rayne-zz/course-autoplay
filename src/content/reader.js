@@ -8,7 +8,7 @@
   const EXCLUDE='nav,aside,header,footer,[role="navigation"],[class*="toolbar"],[class*="catalog"],[class*="comment"],[class*="discuss"],#__ca_panel_host__';
   let granted=false,grantKey='',holdUntil=0,session=null;
   let state={active:false,local:false,phase:'idle',steps:0,launches:0,atBottom:false};
-  function post(target,data){try{target.postMessage({__caRead:1,...data},'*');}catch(_){}}
+  function post(target,data){try{globalThis.CASitePolicy.post(target, {__caRead:1,...data});}catch(_){}}
   function content(){return Array.from(document.querySelectorAll('canvas,img,object,embed,[data-page-number],.pdf-page')).filter(el=>{
     if(!U.isVisible(el)||el.closest(EXCLUDE))return false;const r=el.getBoundingClientRect();return r.width>=200&&r.height>=100;
   });}
@@ -73,7 +73,7 @@
     state.phase=now-session.waiting>60000?'needs-manual':'waiting-platform';
   }
   NS.Reader={
-    version:'2.0.5',
+    version:chrome.runtime.getManifest?.()?.version || '',
     update(summary,children){
       const material=summary.material,target=NS.MaterialTasks?.readTarget();
       const controller=NS.controller?.state;
@@ -92,6 +92,7 @@
     inspect:()=>({...state}),
   };
   window.addEventListener('message',event=>{
+    if (!globalThis.CASitePolicy?.samePlatform(event.origin, location.href) || event.source === window) return;
     if (NS.SiteScope && !NS.SiteScope.active) return;
     const data=event.data;
     if(top||event.source!==window.parent||!data||data.__caRead!==1||data.kind!=='grant')return;

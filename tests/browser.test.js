@@ -16,11 +16,22 @@ try {
   }
 }
 // 缺依赖时整组跳过，而不是让 node --test 直接崩掉
-const test = (name, fn) =>
-  nodeTest(name, { skip: playwright ? false : '未安装 playwright（npm i -D playwright 后可运行）' }, fn);
+let testIndex=0;
+const test = (name, fn) => {
+  const [part,total] = (process.env.COURSE_TEST_SHARD || '1/1').split('/').map(Number);
+  if (!(part>=1 && part<=total && Number.isInteger(total) && Number.isInteger(part))) throw Error('Invalid COURSE_TEST_SHARD');
+  if (testIndex++ % total !== part-1) return;
+  return nodeTest(name, { skip: playwright ? false : '未安装 playwright（npm i -D playwright 后可运行）' }, fn);
+};
 const root = path.join(__dirname, '..');
 const source = (file) => fs.readFileSync(path.join(root, 'src', file), 'utf8');
-const boot = `window.chrome = {runtime:{onMessage:{addListener(){}},sendMessage(){}},storage:{local:{get(d,cb){cb({settings:{pollInterval:600,quizMode:'manual',navigateTimeout:1000}})},set(){}},onChanged:{addListener(){}}}};`;
+const boot = `const attachForTest=Element.prototype.attachShadow;
+Element.prototype.attachShadow=function(opts){
+ const root=attachForTest.call(this,opts);
+ if(this.id==='__ca_panel_host__')window.testPanel=root;
+ return root;
+};
+window.chrome = {runtime:{onMessage:{addListener(){}},sendMessage(){}},storage:{local:{get(d,cb){cb({settings:{pollInterval:600,quizMode:'manual',navigateTimeout:1000}})},set(){}},onChanged:{addListener(){}}}};`;
 // Local fixtures use two loopback origins on the same test server.
 const localPolicy = source('shared/site-policy.js') + `const originalPlatform=CASitePolicy.samePlatform; CASitePolicy.samePlatform=function(a,b){
   if(originalPlatform(a,b)) return true;
@@ -266,15 +277,15 @@ test('真实浏览器：旧设置迁移后自动填入，全部答完也不提�
     await p.setContent(shell('<div class="TiMu"><h3 class="Zy_TItle">1、【单选题】选择答案</h3><ul class="answerList"><li onclick="this.classList.add(\'checked\')">A.甲</li><li onclick="this.classList.add(\'checked\')">B.乙</li></ul></div><button onclick="window.submitted=true">提交</button>').replace(boot,oldBoot));
     await p.evaluate(()=>{document.title='作业';window.migrated={mode:CAuto.config.quizMode,showOnly:CAuto.config.aiShowOnly,submit:CAuto.config.autoSubmitQuiz};CAuto.QuizSolver.askAI=async()=>[{index:1,answer:'B'}]});
     await p.waitForFunction(()=>document.querySelectorAll('li.checked').length===1);
-    await p.waitForFunction(()=>document.getElementById('__ca_panel_host__')?.shadowRoot.querySelector('.ans-list').textContent.includes('B'));
-    const r=await p.evaluate(()=>({migrated,submitted:!!window.submitted,selected:document.querySelector('li.checked').textContent,visible:!document.getElementById('__ca_panel_host__').hidden,submitButton:!!document.getElementById('__ca_panel_host__').shadowRoot.querySelector('[data-act="quiz-submit"]')}));
+    await p.waitForFunction(()=>window.testPanel?.querySelector('.ans-list').textContent.includes('B'));
+    const r=await p.evaluate(()=>({migrated,submitted:!!window.submitted,selected:document.querySelector('li.checked').textContent,visible:!document.getElementById('__ca_panel_host__').hidden,submitButton:!!window.testPanel.querySelector('[data-act="quiz-submit"]')}));
     assert.deepEqual(r,{migrated:{mode:'ai',showOnly:false,submit:false},submitted:false,selected:'B.乙',visible:true,submitButton:false});
     assert.equal(await p.locator('#__ca_panel_host__').isVisible(),true);
     await p.evaluate(()=>{document.querySelector('.TiMu').remove();document.title='视频';history.replaceState({},'','#video');(window.runtimeListeners||[]).forEach((fn)=>fn({type:'CA_AI_PROGRESS',requestId:'old',done:9,total:12}))});
     await p.waitForFunction(()=>document.getElementById('__ca_panel_host__').hidden);
     assert.equal(await p.locator('#__ca_panel_host__').isVisible(),false);
-    assert.equal(await p.evaluate(()=>document.getElementById('__ca_panel_host__').shadowRoot.querySelector('.ans-list').textContent),'');
-    assert.equal(await p.evaluate(()=>document.getElementById('__ca_panel_host__').shadowRoot.querySelector('.logs').textContent),'');
+    assert.equal(await p.evaluate(()=>window.testPanel.querySelector('.ans-list').textContent),'');
+    assert.equal(await p.evaluate(()=>window.testPanel.querySelector('.logs').textContent),'');
   }finally{await b.close()}
 });
 
@@ -630,7 +641,7 @@ test('真实浏览器：已经填完后打开自动提交开关，立即提交�
  const listenBoot=boot.replace('onChanged:{addListener(){}}','onChanged:{addListener(fn){(window.settingListeners ||= []).push(fn)}}');
  await p.setContent(shell(submitQuestion+'<button id="submit" onclick="window.submitCount=(window.submitCount||0)+1">提交</button>').replace(boot,listenBoot));
  await p.evaluate(()=>{document.title='作业';window.aiCalls=0;CAuto.config.autoSubmitQuiz=false;CAuto.QuizSolver.askAI=async()=>{window.aiCalls++;return[{index:1,answer:'B'}]}});
- await p.waitForFunction(()=>document.querySelector('.checked') && document.getElementById('__ca_panel_host__')?.shadowRoot.querySelector('.logs').textContent.includes('已填入'));
+ await p.waitForFunction(()=>document.querySelector('.checked') && window.testPanel?.querySelector('.logs').textContent.includes('已填入'));
  assert.equal(await p.evaluate(()=>window.submitCount||0),0);
  await p.evaluate(()=>{const next={...CAuto.config,autoSubmitQuiz:true,autoSubmitPolicyVersion:1};window.settingListeners.forEach(fn=>fn({settings:{newValue:next}},'local'))});
  await p.waitForFunction(()=>window.submitCount===1,null,{timeout:3500});assert.equal(await p.evaluate(()=>window.aiCalls),1);
@@ -1049,7 +1060,7 @@ test('真实浏览器：平台前台观看限制跨框架生效，返回窗口�
 // These pages use intercepted virtual URLs and mock media; no real course account is accessed.
 function productionShell(body,foreground=true){
  const list=JSON.parse(fs.readFileSync(path.join(root,'manifest.json'),'utf8')).content_scripts.flatMap(c=>c.js);
- const config=boot+`window.browserForeground=${foreground};window.settingsReads=0;const savedGet=chrome.storage.local.get;chrome.storage.local.get=(d,cb)=>{window.settingsReads++;savedGet(d,cb)};chrome.runtime.sendMessage=(message,cb)=>{if(message.type==='CA_WINDOW_FOCUS'&&cb)cb({ok:true,data:{foreground:window.browserForeground}})};Object.defineProperty(document,'hidden',{configurable:true,get:()=>false});document.hasFocus=()=>false;`;
+ const config=boot+`chrome.runtime.getManifest=()=>({version:'${JSON.parse(fs.readFileSync(path.join(root,'manifest.json'),'utf8')).version}'});window.browserForeground=${foreground};window.settingsReads=0;const savedGet=chrome.storage.local.get;chrome.storage.local.get=(d,cb)=>{window.settingsReads++;savedGet(d,cb)};chrome.runtime.sendMessage=(message,cb)=>{if(message.type==='CA_WINDOW_FOCUS'&&cb)cb({ok:true,data:{foreground:window.browserForeground}})};Object.defineProperty(document,'hidden',{configurable:true,get:()=>false});document.hasFocus=()=>false;`;
  const mock=mediaMock.replace('readyState:{get:()=>4}','readyState:{get:()=>paused&&v.hasAttribute("data-needs-play")?0:4}').replace('duration:{get:()=>100}','duration:{get:()=>paused&&v.hasAttribute("data-needs-play")?NaN:100}');
  return '<!doctype html><html><head><style>video{width:320px;height:180px}iframe{width:650px;height:380px}</style></head><body>'+body+scripts(config+mock+list.map(f=>fs.readFileSync(path.join(root,f),'utf8')).join('\n'))+'</body></html>';
 }
@@ -1193,9 +1204,9 @@ test('MOOC 前台逐项保存，后台等待，出现并发限制后保留答案
   await p.waitForTimeout(1500);
   assert.equal(await p.evaluate(()=>times.length),1);
   await p.evaluate(()=>window.away=false);
-  await p.waitForFunction(()=>document.querySelector('#__ca_panel_host__')?.shadowRoot.querySelector('.logs').textContent.includes('平台提示操作受限'),null,{timeout:3500});
+  await p.waitForFunction(()=>window.testPanel?.querySelector('.logs').textContent.includes('平台提示操作受限'),null,{timeout:3500});
   await p.waitForTimeout(1500);
-  assert.deepEqual(await p.evaluate(()=>[times.length,times[1]-times[0]>=1200,!!window.sent,!!window.closedTip,document.querySelector('#__ca_panel_host__').shadowRoot.querySelector('.ans-list').children.length]),[2,true,false,false,3]);
+  assert.deepEqual(await p.evaluate(()=>[times.length,times[1]-times[0]>=1200,!!window.sent,!!window.closedTip,window.testPanel.querySelector('.ans-list').children.length]),[2,true,false,false,3]);
  });
 });
 
@@ -1212,8 +1223,8 @@ test('MOOC 只填不交，晚回滚的空题补一次，始终未选中的题明
     if(e.target.name==='q3')e.target.checked=false;
    });
   });
-  await p.waitForFunction(()=>document.querySelector('#__ca_panel_host__')?.shadowRoot.querySelectorAll('.ans-row').length===3,null,{timeout:12000});
-  assert.deepEqual(await p.evaluate(()=>[events,!!window.sent,Array.from(document.querySelectorAll('input:checked'),x=>x.name),document.querySelector('#__ca_panel_host__').shadowRoot.querySelector('.ans-row:last-child').textContent]),[['q1','q2','q3','q1','q3'],false,['q1','q2'],'3B · 待核对']);
+  await p.waitForFunction(()=>window.testPanel?.querySelectorAll('.ans-row').length===3,null,{timeout:12000});
+  assert.deepEqual(await p.evaluate(()=>[events,!!window.sent,Array.from(document.querySelectorAll('input:checked'),x=>x.name),window.testPanel.querySelector('.ans-row:last-child').textContent]),[['q1','q2','q3','q1','q3'],false,['q1','q2'],'3B · 待核对']);
  });
 });
 
@@ -1263,7 +1274,7 @@ test('MOOC 独立练习 Ant 选项文字在 label 外，400 控件按组读取�
     document.addEventListener('change',()=>choiceTimes.push(Date.now()));
     return [{index:100,answer:'A,C'}];
   }});
-  await p.waitForFunction(()=>document.querySelector('#__ca_panel_host__')?.shadowRoot.querySelectorAll('.ans-row').length===100,null,{timeout:10000});
+  await p.waitForFunction(()=>window.testPanel?.querySelectorAll('.ans-row').length===100,null,{timeout:10000});
   const gap=await p.evaluate(()=>choiceTimes[1]-choiceTimes[0]);
   assert.ok(gap>=800 && gap<1200,'选择间隔 '+gap+' ms');
   console.log('多选间隔',gap,'ms');
@@ -1279,7 +1290,43 @@ test('MOOC 论述练习按大题读取，保留小问和草稿，只填不交',a
     window.checkGroups=[groups.length,groups.every((g,i)=>g.number===i+1 && g.stem.endsWith('2.第二问') && g.stem.includes('1.第一问') && g.fields.length===1)];
     return [{index:1,answer:'一答'},{index:2,answer:'二答'},{index:3,answer:'三答'}];
   }});
-  await p.waitForFunction(()=>document.querySelector('#__ca_panel_host__')?.shadowRoot.querySelectorAll('.ans-row').length===8,null,{timeout:10000});
+  await p.waitForFunction(()=>window.testPanel?.querySelectorAll('.ans-row').length===8,null,{timeout:10000});
   assert.deepEqual(await p.evaluate(()=>[checkGroups,Array.from(document.querySelectorAll('section [contenteditable]')).slice(0,3).map(e=>e.innerText.trim()),!!window.sent]),[[8,true],['一答','二答','原草稿'],false]);
  });
+});
+
+test('MOOC 正常题干含并发限制仍识别，隐藏消息不阻止作答',async()=>{
+ await virtualCourse(()=>productionShell('<div role="alert" hidden>操作过于频繁</div><div class="m-choiceQuestion"><div class="j-title">1. 并发限制是什么？</div><label><input name="q" type="radio">甲</label><label><input name="q" type="radio">乙</label></div>'),async p=>{
+  await p.goto('https://www.icourse163.org/learn/DEMO#/learn/quiz?id=1');
+  assert.equal(await p.evaluate(()=>CAuto.QuizSolver.moocReady()),true);
+  assert.equal(await p.evaluate(()=>{document.querySelector('[role=alert]').hidden=false;return CAuto.QuizSolver.moocReady()}),false);
+ });
+});
+test('学习通三层框架传递重新识别，答题期间阻止顶层自动切换',async()=>{
+ await virtualCourse(u=>productionShell(u.pathname.includes('studentstudy')?
+  '<iframe src="https://mooc1.chaoxing.com/knowledge/cards"></iframe>':u.pathname.includes('cards')?
+  '<iframe src="https://mooc2.chaoxing.com/work/quiz"></iframe>':
+  '<div class="TiMu"><h3 class="Zy_TItle">1、【单选题】测试</h3><ul class="answerList"><li>A.甲</li><li>B.乙</li></ul></div>'),async p=>{
+  await p.goto('https://mooc1.chaoxing.com/mycourse/studentstudy?chapterId=1');
+  const f=p.frames().find(x=>x.url().includes('/work/'));
+  await f.waitForFunction(()=>!!window.CAuto?.controller);
+  await f.evaluate(()=>{window.retryCount=0;CAuto.config.quizMode='ai';CAuto.QuizSolver.askAI=async()=>{window.retryCount++;return []}});
+  await p.evaluate(()=>CAuto.onUserAction('ans-retry'));
+  await f.waitForFunction(()=>retryCount>0,null,{timeout:5000});
+  await f.evaluate(()=>CASitePolicy.post(top,{__ca:1,kind:'hold'}));
+  await p.waitForFunction(()=>CAuto.controller.state.holdUntil>Date.now(),null,{timeout:3000});
+  await f.evaluate(()=>CASitePolicy.post(top,{__ca:1,kind:'release-hold'}));
+  await p.waitForFunction(()=>!CAuto.controller.state.holdUntil,null,{timeout:3000});
+ });
+});
+test('截图会话超时后恢复面板',async()=>{
+ const b=await browser();try{const p=await b.newPage();await p.setContent(shell('<div id="__ca_panel_host__"></div>',false));
+ const states=await p.evaluate(async()=>{
+  const panel=document.querySelector('#__ca_panel_host__');
+  const real=setTimeout;window.setTimeout=(fn,ms,...args)=>real(fn,ms===30000?20:ms,...args);
+  await CAuto.QuestionCapture.toTop({action:'begin',session:'test'});
+  const before=panel.style.visibility;
+  await new Promise(r=>real(r,70));return [before,panel.style.visibility];
+ });assert.deepEqual(states,['hidden','']);
+ }finally{await b.close()}
 });

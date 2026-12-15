@@ -4,7 +4,21 @@
  */
 'use strict';
 
-const BUILD_VERSION='2.0.5';
+function redactDiagnostic(key,value) {
+  if (typeof value !== 'string') return value;
+  if (/^(url|pageUrl|src|currentSrc|poster)$/i.test(key) && !/^https?:\/\//i.test(value)) return value ? '[地址已隐藏]' : '';
+  if (/^(heading|title|text|stem|answer|key)$/i.test(key)) return value ? '[已隐藏]' : '';
+  if (/^(apiKey|token|password|cookie|authorization)$/i.test(key)) return '[已隐藏]';
+  return value.replace(/(?:https?:\/\/|blob:|data:)[^\s|"<>]+/gi, raw => {
+    try {
+      const u = new URL(raw);
+      if (!/^https?:$/.test(u.protocol)) return '[媒体地址已隐藏]';
+      if (/^(src|currentSrc|poster)$/i.test(key)) return u.origin + '/…';
+      return u.origin + u.pathname.replace(/(?:[\w-]*\d{5,}[\w-]*|[\w-]{28,})/g,'…');
+    } catch { return '[地址已隐藏]'; }
+  }).replace(/\b(enc|cpi|personid|utenc|token|uid|userid|clazzid|courseid|chapterid|signature|sessionid|access_token)=([^&\s|]+)/gi,'$1=[已隐藏]');
+}
+const BUILD_VERSION=chrome.runtime.getManifest?.()?.version || '';
 const DEFAULTS = {
   autoPlay: true,
   enabled: true,
@@ -50,15 +64,31 @@ const PRESETS = {
   ollama: { baseUrl: 'http://127.0.0.1:11434/v1', model: 'qwen2.5:7b', apiKey: 'ollama' },
 };
 
-function saveAiConfig() {
+async function saveAiConfig() {
   const ai = {
     baseUrl: $('aiBase').value.trim(),
     apiKey: $('aiKey').value.trim(),
     model: $('aiModel').value.trim(),
     inputMode: $('aiInputMode').value,
   };
+  try {
+    const u = new URL(ai.baseUrl);
+    const local = ['localhost','127.0.0.1','[::1]'].includes(u.hostname);
+    if (u.username || u.password || u.search || u.hash ||
+        !(u.protocol === 'https:' || (local && u.protocol === 'http:'))) throw new Error('请填写 HTTPS 接口根地址，本机可用 HTTP');
+    if (chrome.permissions && !['api.deepseek.com','api.openai.com'].includes(u.hostname)) {
+      const allowed = await chrome.permissions.request({origins:[u.protocol+'//'+u.hostname+'/*']});
+      if (!allowed) throw new Error('未授权访问接口，设置未保存');
+    }
+  } catch (error) {
+    $('aiHint').classList.add('bad');
+    $('aiHint').textContent = error.message;
+    return false;
+  }
   return new Promise((resolve) => {
     chrome.storage.local.set({ ai }, () => {
+      $('aiBase').dataset.saved = ai.baseUrl;
+      $('aiHint').classList.remove('bad');
       $('aiHint').textContent = '已保存';
       setTimeout(() => {
         if ($('aiHint').textContent === '已保存') $('aiHint').textContent = '';
@@ -70,6 +100,7 @@ function saveAiConfig() {
 
 function applyPreset(name) {
   const p = PRESETS[name];
+  if (p && $('aiBase').value.trim() !== p.baseUrl) $('aiKey').value = '';
   if (!p) return;
   $('aiBase').value = p.baseUrl;
   $('aiModel').value = p.model;
@@ -80,7 +111,7 @@ function applyPreset(name) {
 
 /** 用一道小题走完整链路（存配置 → 后台请求 → 解析），验证 Key/模型/网络是否真的可用 */
 async function testAi() {
-  await saveAiConfig();
+  if (await saveAiConfig() === false) return;
   $('aiHint').classList.remove('bad');
   $('aiHint').textContent = '测试中…';
 
@@ -152,6 +183,7 @@ async function sync() {
 
   const ai = await readAiConfig();
   $('aiBase').value = ai.baseUrl || '';
+  $('aiBase').dataset.saved = $('aiBase').value;
   $('aiKey').value = ai.apiKey || '';
   $('aiModel').value = ai.model || '';
   $('aiInputMode').value = ai.inputMode || 'auto';
@@ -161,6 +193,9 @@ function syncPlaybackControls() {
   for (const id of ['mute','rate','autoReadMaterials']) $(id).disabled = !$('autoPlay').checked;
 }
 function bind() {
+  $('aiBase').addEventListener('input', () => {
+    if ($('aiBase').value.trim() !== $('aiBase').dataset.saved) $('aiKey').value = '';
+  });
   $('autoPlay').addEventListener('change', e => { syncPlaybackControls(); writeSettings({autoPlay:e.target.checked}); });
   $('enabled').addEventListener('change', (e) => writeSettings({ enabled: e.target.checked }));
   $('mute').addEventListener('change', (e) => writeSettings({ mute: e.target.checked }));
@@ -416,7 +451,7 @@ function collectStatus() {
   }
   const root = document.documentElement;
   return {
-    installed: !!(root && root.getAttribute('data-ca-installed') === '1'),
+    installed: !!globalThis.CAuto?.controller,
     isTop: window.top === window.self,
     controllerVersion:globalThis.CAuto?.controller?.version||'',
     readerLoaded:!!globalThis.CAuto?.Reader,
@@ -541,7 +576,7 @@ async function runDiagnose() {
         .map((item) => Object.assign({ frameId: item.frameId }, item.result)),
     };
 
-    output.value = JSON.stringify(payload, null, 2);
+    output.value = JSON.stringify(payload, redactDiagnostic, 2);
   } catch (err) {
     output.value = '采集失败：' + (err && err.message ? err.message : String(err));
   }
