@@ -8,7 +8,9 @@
 
 ![Version](https://img.shields.io/badge/version-2.1.0-2854D8?style=flat-square) ![Manifest](https://img.shields.io/badge/Manifest-V3-6246D7?style=flat-square) ![Browser](https://img.shields.io/badge/Chrome_%C2%B7_Edge-Desktop-087F79?style=flat-square)
 
-**[下载插件 ZIP](https://github.com/rayne-zz/course-autoplay/archive/refs/heads/main.zip)**　·　[快速安装](#install)　·　[选择模式](#modes)　·　[配置 AI](#ai)　·　[更新](#update)　·　[排查问题](#help)
+[![Tests](https://github.com/rayne-zz/course-autoplay/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/rayne-zz/course-autoplay/actions/workflows/ci.yml)
+
+**[下载插件 ZIP](https://github.com/rayne-zz/course-autoplay/releases/download/v2.1.0/course-autoplay-v2.1.0.zip)**　·　[快速安装](#install)　·　[选择模式](#modes)　·　[配置 AI](#ai)　·　[更新](#update)　·　[排查问题](#help)
 
 <img src="docs/assets/preview.png" width="960" alt="插件的只答题设置和待检查浮窗，示例数据">
 
@@ -27,7 +29,7 @@
 
 ## 1. 下载并安装
 
-1. 点击上方 **下载插件 ZIP**。也可以在仓库首页点击绿色 **Code → Download ZIP**。
+1. 点击上方 **下载插件 ZIP**，或在[发行页](https://github.com/rayne-zz/course-autoplay/releases/latest)下载 `course-autoplay-v2.1.0.zip`。这是只含插件运行文件的安装包。开发者可另行[下载完整源码](https://github.com/rayne-zz/course-autoplay/archive/refs/heads/main.zip)。
 2. 右键压缩包，选择「全部解压」，把解压后的文件夹放到固定位置。打开文件夹，找到能同时看到 `manifest.json` 和 `src` 的那一层。
 3. 按下表打开浏览器的扩展管理页。将地址复制到浏览器地址栏，按回车。
 
@@ -42,7 +44,7 @@
 5. 扩展列表中应出现「课程视频自动续播」和版本号。点击浏览器工具栏的拼图图标，找到插件，固定到工具栏。
 6. 先打开插件设置，按下一节选择使用方式。再登录课程网站，进入具体章节或练习。已经打开的课程页请按一次 `F5`。
 
-安装后请保留解压目录。换电脑或分享给别人时，直接选择各自电脑上的解压路径即可，文件夹名可以保留为 `course-autoplay-main`。日常使用无需安装 Node.js 或运行命令。
+安装后请保留解压目录。换电脑或分享给别人时，直接选择各自电脑上的解压路径即可，无需改名。日常使用无需安装 Node.js 或运行命令。
 
 <a id="modes"></a>
 
@@ -81,7 +83,7 @@
 
 ## 3. 更新插件
 
-1. 先在课程网站保存未提交的草稿。重新[下载 ZIP](https://github.com/rayne-zz/course-autoplay/archive/refs/heads/main.zip) 并解压。
+1. 先在课程网站保存未提交的草稿。在[最新发行页](https://github.com/rayne-zz/course-autoplay/releases/latest)下载文件名以 `course-autoplay-v` 开头的 ZIP 并解压。
 2. 将新版中包含 `manifest.json` 的那层目录里的文件和子文件夹复制到原安装目录，替换同名文件。确认原目录打开后仍能直接看到 `manifest.json`。
 3. 在课程页点插件图标，选择「重新加载插件并刷新当前页」。也可以去扩展管理页点击插件卡片上的重新加载图标，回到课程页按 `F5`。其他已打开的课程标签页也要刷新。
 4. 核对扩展卡片上的版本号、题目处理方式和自动提交开关。原目录重新加载通常保留设置，无需卸载。若装了多份，只启用一份。
